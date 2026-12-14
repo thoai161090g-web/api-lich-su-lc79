@@ -4,7 +4,7 @@ import threading
 import time
 import os
 from fastapi import FastAPI, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 UPSTREAM = "https://wtxmd52.tele68.com/v1/txmd5/lite-sessions"
 PARAMS = {
@@ -18,6 +18,7 @@ POLL_INTERVAL = 10  # giây
 
 app = FastAPI()
 
+# ---------- DB ----------
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("""
@@ -50,6 +51,7 @@ def save_sessions(sessions):
     conn.close()
     return inserted
 
+# ---------- Fetch ----------
 def fetch_upstream():
     try:
         r = requests.get(UPSTREAM, params=PARAMS, timeout=10)
@@ -72,10 +74,30 @@ def startup():
     init_db()
     threading.Thread(target=poll_loop, daemon=True).start()
 
-@app.get("/")
+# ---------- Trang chủ hiển thị số phiên ----------
+@app.get("/", response_class=PlainTextResponse)
 def root():
-    return {"status": "ok", "service": "txmd5-api"}
+    conn = sqlite3.connect(DB_PATH)
+    total = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+    tai = conn.execute("SELECT COUNT(*) FROM sessions WHERE result='TAI'").fetchone()[0]
+    conn.close()
+    xiu = total - tai
+    return (
+        f"Số phiên hiện tại: {total}\n"
+        f"TAI: {tai} | XIU: {xiu}\n"
+        f"API lấy lịch sử: /v1/txmd5/lite-sessions?limit=300\n"
+    )
 
+# ---------- Endpoint tổng số phiên ----------
+@app.get("/total")
+def get_total():
+    conn = sqlite3.connect(DB_PATH)
+    total = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+    tai = conn.execute("SELECT COUNT(*) FROM sessions WHERE result='TAI'").fetchone()[0]
+    conn.close()
+    return {"total_sessions": total, "TAI": tai, "XIU": total - tai}
+
+# ---------- API chính lấy lịch sử ----------
 @app.get("/v1/txmd5/lite-sessions")
 def get_sessions(limit: int = Query(300, ge=1, le=100000), offset: int = 0):
     conn = sqlite3.connect(DB_PATH)
@@ -86,7 +108,6 @@ def get_sessions(limit: int = Query(300, ge=1, le=100000), offset: int = 0):
     ).fetchall()
     total = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
     tai = conn.execute("SELECT COUNT(*) FROM sessions WHERE result='TAI'").fetchone()[0]
-    xiu = total - tai
     conn.close()
 
     data = [{
@@ -98,9 +119,9 @@ def get_sessions(limit: int = Query(300, ge=1, le=100000), offset: int = 0):
     } for r in rows]
 
     return JSONResponse({
+        "total_sessions": total,      # <-- Số phiên hiện tại nằm ngay đầu
+        "typeStat": {"TAI": tai, "XIU": total - tai},
         "list": data,
-        "typeStat": {"TAI": tai, "XIU": xiu},
-        "total": total,
         "offset": offset,
         "limit": limit
     })
