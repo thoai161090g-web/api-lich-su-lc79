@@ -16,7 +16,7 @@ PARAMS = {
 DB_PATH = "sessions.db"
 POLL_INTERVAL = 10  # giây
 
-app = FastAPI(allow_head=True)
+app = FastAPI
 
 # ---------- DB ----------
 def init_db():
@@ -75,7 +75,7 @@ def startup():
     threading.Thread(target=poll_loop, daemon=True).start()
 
 # ---------- Trang chủ hiển thị số phiên ----------
-@app.get("/", response_class=PlainTextResponse)
+@app.api_route("/", methods=["GET", "HEAD"], response_class=PlainTextResponse)
 def root():
     conn = sqlite3.connect(DB_PATH)
     total = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
