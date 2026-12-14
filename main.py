@@ -3,6 +3,7 @@ import sqlite3
 import threading
 import time
 import os
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Query
 from fastapi.responses import JSONResponse, PlainTextResponse
 
@@ -15,8 +16,6 @@ PARAMS = {
 }
 DB_PATH = "sessions.db"
 POLL_INTERVAL = 10  # giây
-
-app = FastAPI
 
 # ---------- DB ----------
 def init_db():
@@ -69,12 +68,16 @@ def poll_loop():
             print(f"[poll] nhận {len(sessions)} phiên, insert mới {n}")
         time.sleep(POLL_INTERVAL)
 
-@app.on_event("startup")
-def startup():
+# ---------- Lifespan (thay cho on_event) ----------
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     init_db()
     threading.Thread(target=poll_loop, daemon=True).start()
+    yield
 
-# ---------- Trang chủ hiển thị số phiên ----------
+app = FastAPI(lifespan=lifespan)
+
+# ---------- Trang chủ hiển thị số phiên (hỗ trợ cả GET & HEAD) ----------
 @app.api_route("/", methods=["GET", "HEAD"], response_class=PlainTextResponse)
 def root():
     conn = sqlite3.connect(DB_PATH)
@@ -89,7 +92,7 @@ def root():
     )
 
 # ---------- Endpoint tổng số phiên ----------
-@app.get("/total")
+@app.api_route("/total", methods=["GET", "HEAD"])
 def get_total():
     conn = sqlite3.connect(DB_PATH)
     total = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
@@ -98,7 +101,7 @@ def get_total():
     return {"total_sessions": total, "TAI": tai, "XIU": total - tai}
 
 # ---------- API chính lấy lịch sử ----------
-@app.get("/v1/txmd5/lite-sessions")
+@app.api_route("/v1/txmd5/lite-sessions", methods=["GET", "HEAD"])
 def get_sessions(limit: int = Query(300, ge=1, le=100000), offset: int = 0):
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -119,7 +122,7 @@ def get_sessions(limit: int = Query(300, ge=1, le=100000), offset: int = 0):
     } for r in rows]
 
     return JSONResponse({
-        "total_sessions": total,      # <-- Số phiên hiện tại nằm ngay đầu
+        "total_sessions": total,
         "typeStat": {"TAI": tai, "XIU": total - tai},
         "list": data,
         "offset": offset,
