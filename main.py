@@ -16,7 +16,7 @@ PARAMS = {
 DB_PATH = "sessions.db"
 POLL_INTERVAL = 10  # giây
 
-app = FastAPI()
+app = FastAPI(allow_head=True)
 
 # ---------- DB ----------
 def init_db():
